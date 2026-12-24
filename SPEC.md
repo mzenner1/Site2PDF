@@ -53,7 +53,9 @@ The main form shows the URL, `maxPages`, and `paperSize`. The rest sit under "Ad
 4. Process pages breadth first. After each page renders, collect `a[href]` links from the live DOM.
 5. Sitemap URLs have depth 1. Links have their parent's depth plus 1.
 
-A missing or broken sitemap is normal, not an error.
+A missing or broken sitemap is normal, not an error. If a sitemap limit cuts the list short, add a job warning.
+
+If the start page is blocked or gives no response, the job ends there.
 
 ### 4.2 Normalizing URLs
 
@@ -76,9 +78,11 @@ A URL is in scope when:
 - It matches no exclude pattern
 - It is within `maxDepth`
 
-The start URL is always visited, whatever the path filters say. Check scope again after redirects.
+Links left out by the host, path, or exclude filters are the user's choice and are not recorded. Links beyond `maxDepth` are recorded as `skipped: limit_reached`.
 
-Do not queue links that are obviously files, such as images, video, audio, archives, fonts, scripts, or stylesheets. PDF links are kept; see 5.4.
+The start URL is always visited, whatever the path filters or `robots.txt` say. Check scope again after redirects.
+
+Do not queue links that are obviously files, such as images, video, audio, archives, fonts, scripts, or stylesheets. Record them as `skipped: not_html`. PDF links are kept; see 5.4.
 
 ### 4.4 Infinite spaces
 
@@ -88,13 +92,14 @@ Calendars and filters can create endless URLs. Besides `maxPages` and `maxDepth`
 - Skip URLs where the same path segment appears more than 3 times
 - Allow at most 50 query-string variations of any one path
 
-Record these as `skipped: crawl_trap`. When a page limit ends the crawl, set `truncated: true` and show how many known URLs were not visited.
+Record these as `skipped: crawl_trap`. `maxPages` counts pages visited, whether or not they were saved, so a site full of errors still ends. When it ends the crawl, set `truncated: true` and show how many known URLs were not visited.
 
 ### 4.5 Politeness
 
 - Identify as `SiteToPDF/1.0`, appended to Chromium's normal user agent. Match `robots.txt` groups against `SiteToPDF`, falling back to `*`.
 - Follow `Disallow`, `Allow`, and `Crawl-delay` when `respectRobots` is on. Use the longer of `Crawl-delay` and `delayMs`.
-- If `robots.txt` returns a 4xx status, treat it as no rules. If it returns 5xx or is unreachable, retry, then stop the job with a clear message.
+- If `robots.txt` returns a 4xx status, treat it as no rules. If it returns 5xx or is unreachable, retry, then stop the job with a clear message. The job is `failed`, but keeps the start page's PDF.
+- `robots.txt` applies to one origin, so read it separately for each host in scope. If that fails for a host other than the job's, mark its pages `skipped: robots` and continue.
 - On a 429 or 503, pause the whole job for `Retry-After` (capped at 2 minutes), or back off exponentially when it is absent.
 
 ## 5. Rendering
@@ -173,6 +178,7 @@ interface Job {
   settings: JobSettings;   // section 3
   status: JobStatus;
   error?: string;
+  warnings: string[];      // problems that affect the whole job
   truncated: boolean;
   counts: Record<PageStatus, number>;
   createdAt: string;       // ISO 8601
@@ -199,7 +205,7 @@ interface PageRecord {
 
 Links to other sites are ignored, not recorded. `out_of_scope` applies to pages that redirect out of scope.
 
-**Job outcomes:** a job is `completed` if at least one PDF was saved, even when other pages failed. It is `failed` if none were saved. One job runs at a time and others wait in order. On startup, any job saved as `queued` or `running` becomes `interrupted`, and its finished PDFs stay available.
+**Job outcomes:** a job is `completed` if at least one PDF was saved, even when other pages failed. It is `failed` if none were saved, or if it had to stop early (4.5). One job runs at a time and others wait in order. On startup, any job saved as `queued` or `running` becomes `interrupted`, and its finished PDFs stay available.
 
 **Cancelling:** stop taking new pages, close the browser within 5 seconds, mark unfinished pages `skipped: cancelled`, and keep finished PDFs.
 

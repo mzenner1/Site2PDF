@@ -1,6 +1,7 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { BrowserContext, Download, Page, Response } from "playwright";
+import type { SkipReason } from "../shared/job.js";
 import type { RenderSettings } from "../shared/settings.js";
 import { VIEWPORT } from "./browser.js";
 import { fetchOriginal, FileTooLargeError, saveDownload } from "./original-pdf.js";
@@ -23,7 +24,14 @@ export interface RenderRequest {
   /** Where the finished PDF goes. Must be a path the app generated, never one built from a URL. */
   file: string;
   settings: RenderSettings;
+  /** Asked where the browser ended up, before anything is saved. Returns a reason to leave the page out. */
+  accept?: (finalUrl: string) => Promise<Refusal | undefined>;
   limits?: Partial<RenderLimits>;
+}
+
+export interface Refusal {
+  reason: SkipReason;
+  error: string;
 }
 
 interface Visit {
@@ -35,14 +43,14 @@ interface Visit {
 export type RenderResult = Visit &
   (
     | { kind: "saved"; title: string; links: string[]; bytes: number }
-    | { kind: "skipped"; reason: "not_html" }
+    | Skipped
     | PageProblem
   );
 
-type Outcome =
-  | { kind: "saved"; title: string; links: string[] }
-  | { kind: "skipped"; reason: "not_html" }
-  | PageProblem;
+type Skipped = { kind: "skipped" } & Refusal;
+type Outcome = { kind: "saved"; title: string; links: string[] } | Skipped | PageProblem;
+
+const NOT_HTML: Skipped = { kind: "skipped", reason: "not_html", error: "This address is not a web page or PDF." };
 
 /** Visits a URL once: loads it, reads its links, and saves its PDF. Never throws for a bad page. */
 export async function renderPage(context: BrowserContext, request: RenderRequest): Promise<RenderResult> {
@@ -71,7 +79,7 @@ export async function renderPage(context: BrowserContext, request: RenderRequest
 
 async function visitPage(
   page: Page,
-  { url, settings }: RenderRequest,
+  { url, settings, accept }: RenderRequest,
   partial: string,
   limits: RenderLimits,
   visit: Visit,
@@ -83,18 +91,22 @@ async function visitPage(
   const download = await load(page, url, navigation, limits, visit);
   if (download) {
     recordArrival(visit, download.url(), navigation.response);
+    const refusal = await accept?.(download.url());
+    if (refusal) return { kind: "skipped", ...refusal };
     const isPdf = await saveDownload(download, partial, limits.originalPdfBytes);
-    return isPdf ? { kind: "saved", title: "", links: [] } : { kind: "skipped", reason: "not_html" };
+    return isPdf ? { kind: "saved", title: "", links: [] } : NOT_HTML;
   }
 
   // Some pages send the browser elsewhere from a script after loading. Follow that, within reason.
   for (let hops = 0; ; hops++) {
     const { response } = navigation;
     recordArrival(visit, page.url(), response);
+    const refusal = await accept?.(page.url());
+    if (refusal) return { kind: "skipped", ...refusal };
 
     if (isPdfResponse(response)) {
       const isPdf = await fetchOriginal(page, partial, limits.originalPdfBytes, limits.loadMs);
-      return isPdf ? { kind: "saved", title: "", links: [] } : { kind: "skipped", reason: "not_html" };
+      return isPdf ? { kind: "saved", title: "", links: [] } : NOT_HTML;
     }
     const problem = await checkPage(page, response);
     if (problem) return problem;
@@ -183,7 +195,7 @@ async function checkPage(page: Page, response: Response | undefined): Promise<Ou
   const type = await withTimeout(page.evaluate(() => document.contentType), 5_000, "Reading the page").catch(
     () => "text/html",
   );
-  return /^(text\/html|application\/xhtml\+xml)$/.test(type) ? undefined : { kind: "skipped", reason: "not_html" };
+  return /^(text\/html|application\/xhtml\+xml)$/.test(type) ? undefined : NOT_HTML;
 }
 
 /** Steps 3 to 7 of SPEC 5.2. Returns the error instead of throwing if links could not be read. */

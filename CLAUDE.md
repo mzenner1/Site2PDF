@@ -24,6 +24,7 @@ Keep this list accurate. Use the Node version in `.nvmrc` (`nvm use`).
 - `npm test`: all tests
 - `npm run check`: typecheck and lint
 - `npm run pdf -- <url>`: save one page as a PDF, by default to `data/page.pdf`
+- `npm run crawl -- <url>`: crawl a site into `data/jobs/<jobId>/` (run without a URL to list the options)
 
 ## Layout
 

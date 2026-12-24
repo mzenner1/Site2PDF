@@ -1,14 +1,15 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 
-type Handler = (request: IncomingMessage, response: ServerResponse) => void;
+export type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 
 export const TINY_PDF = Buffer.from(
   "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
     "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
 );
 
-function html(body: string, options: { status?: number; headers?: Record<string, string>; head?: string } = {}): Handler {
+export function html(body: string, options: { status?: number; headers?: Record<string, string>; head?: string } = {}): Handler {
   return (_request, response) => {
     response.writeHead(options.status ?? 200, { "content-type": "text/html; charset=utf-8", ...options.headers });
     response.end(`<!doctype html><html><head>${options.head ?? ""}</head><body>${body}</body></html>`);
@@ -47,7 +48,74 @@ const article = html(
   },
 );
 
+const send = (type: string, body: string | Buffer): Handler => (_request, response) => {
+  response.writeHead(200, { "content-type": type }).end(body);
+};
+
+const links = (...paths: string[]) => paths.map((path) => `<p><a href="${path}">${path}</a></p>`).join("");
+
+/** Every page links to the next ten months, so there is always more to find. */
+const calendar: Handler = (request, response) => {
+  const month = Number(new URL(request.url ?? "/", "http://fixture").searchParams.get("month"));
+  const next = Array.from({ length: 10 }, (_, i) => `/calendar?month=${month + i + 1}`);
+  html(`<title>Month ${month}</title>${links(...next)}`)(request, response);
+};
+
+const xml = (root: string, entry: string, urls: string[]) =>
+  `<?xml version="1.0"?><${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+  urls.map((url) => `<${entry}><loc>${url}</loc></${entry}>`).join("") +
+  `</${root}>`;
+
 const routes: Record<string, Handler> = {
+  "/": html(
+    `<title>Fixture home</title>${links(
+      "/article",
+      "/plain?utm_source=home#top",
+      "/redirect",
+      "/leaves-site",
+      "/cycle-a",
+      "/file.pdf",
+      "/missing",
+      "/forbidden",
+      "/busy-once",
+      "/never-loads",
+      "/data.json",
+      "/photo.jpg",
+      "/private/secret",
+      "/redirect-to-private",
+      "/calendar?month=1",
+      "mailto:someone@example.com",
+      "https://example.com/",
+    )}`,
+  ),
+  "/robots.txt": (request, response) =>
+    send(
+      "text/plain",
+      `User-agent: *\nDisallow: /private/\n\nSitemap: http://${request.headers.host}/sitemap-index.xml\n`,
+    )(request, response),
+  "/sitemap-index.xml": (request, response) =>
+    send(
+      "application/xml",
+      xml("sitemapindex", "sitemap", [`http://${request.headers.host}/sitemap.xml.gz`]),
+    )(request, response),
+  "/sitemap.xml.gz": (request, response) =>
+    send("application/gzip", gzipSync(xml("urlset", "url", [`http://${request.headers.host}/only-in-sitemap`])))(
+      request,
+      response,
+    ),
+  "/only-in-sitemap": html("<title>Only in sitemap</title><p>Unlinked</p>"),
+  "/about": html("<title>About</title><p>About</p>"),
+  "/from-js": html("<title>From JS</title><p>Linked by a script</p>"),
+  "/cycle-a": html(`<title>A</title>${links("/cycle-b")}`),
+  "/cycle-b": html(`<title>B</title>${links("/cycle-a", "/")}`),
+  "/private/secret": html("<title>Secret</title><p>Must not be requested by a link</p>"),
+  "/redirect-to-private": (_request, response) => response.writeHead(302, { location: "/private/secret" }).end(),
+  "/leaves-site": (request, response) => {
+    // The same server under another name is a different host.
+    const port = request.headers.host?.split(":")[1];
+    response.writeHead(302, { location: `http://localhost:${port}/plain` }).end();
+  },
+  "/calendar": calendar,
   "/article": article,
   "/plain": html("<title>Plain</title><p>Plain page</p>"),
   "/slow-image.svg": (_request, response) => {
@@ -76,19 +144,34 @@ const routes: Record<string, Handler> = {
 };
 
 export interface FixtureSite {
-  url(path: string): string;
-  close(): Promise<void>;
+  /** Every request so far, as "host /path". */
+  requests: string[];
+  url: (path: string) => string;
+  close: () => Promise<void>;
 }
 
-export async function startFixtureSite(): Promise<FixtureSite> {
+/** `overrides` adds or replaces routes for one test. */
+export async function startFixtureSite(overrides: Record<string, Handler> = {}): Promise<FixtureSite> {
   const notFound = html("Not found", { status: 404 });
+  const requests: string[] = [];
+  let busy = true;
+  const own: Record<string, Handler> = {
+    "/busy-once": (request, response) => {
+      const handler = busy ? html("Slow down", { status: 429, headers: { "retry-after": "1" } }) : html("<title>Busy once</title><p>Ready</p>");
+      busy = false;
+      handler(request, response);
+    },
+    ...overrides,
+  };
   const server = createServer((request, response) => {
+    requests.push(`${request.headers.host?.split(":")[0]} ${request.url}`);
     const { pathname } = new URL(request.url ?? "/", "http://fixture");
-    (routes[pathname] ?? notFound)(request, response);
+    (own[pathname] ?? routes[pathname] ?? notFound)(request, response);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {
+    requests,
     url: (path) => `http://127.0.0.1:${port}${path}`,
     close: () =>
       new Promise((resolve) => {

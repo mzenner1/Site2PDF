@@ -41,8 +41,7 @@ async function main(): Promise<void> {
       console.log(`Saved ${file} (${Math.ceil(result.bytes / 1024)} KB)`);
       console.log(`Title: ${result.title || "(none)"}\nLinks found: ${result.links.length}`);
     } else {
-      const why = result.kind === "skipped" ? "This address is not a web page or PDF." : result.error;
-      console.error(`Not saved (${result.kind}): ${why}`);
+      console.error(`Not saved (${result.kind}): ${result.error}`);
       process.exitCode = 1;
     }
     for (const warning of result.warnings) console.warn(`Warning: ${warning}`);

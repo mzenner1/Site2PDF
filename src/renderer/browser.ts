@@ -7,10 +7,11 @@ export const VIEWPORT = { width: 1280, height: 900 };
 export interface BrowserSession {
   browser: Browser;
   context: BrowserContext;
+  userAgent: string;
   close(): Promise<void>;
 }
 
-export async function openBrowser(options: { channel?: string } = {}): Promise<BrowserSession> {
+export async function openBrowser(options: { channel?: string; handleSIGINT?: boolean } = {}): Promise<BrowserSession> {
   // Playwright turns the Chromium sandbox off by default. We render untrusted pages, so keep it on.
   const browser = await chromium.launch({
     headless: true,
@@ -19,13 +20,11 @@ export async function openBrowser(options: { channel?: string } = {}): Promise<B
     ...options,
   });
   try {
-    const context = await browser.newContext({
-      viewport: VIEWPORT,
-      userAgent: `${await normalUserAgent(browser)} ${USER_AGENT_SUFFIX}`,
-    });
+    const userAgent = `${await normalUserAgent(browser)} ${USER_AGENT_SUFFIX}`;
+    const context = await browser.newContext({ viewport: VIEWPORT, userAgent });
     // Granting an empty list makes Chromium reject every permission request.
     await context.grantPermissions([]);
-    return { browser, context, close: () => closeBrowser(browser) };
+    return { browser, context, userAgent, close: () => closeBrowser(browser) };
   } catch (error) {
     await closeBrowser(browser);
     throw error;
@@ -42,5 +41,5 @@ async function normalUserAgent(browser: Browser): Promise<string> {
 }
 
 async function closeBrowser(browser: Browser): Promise<void> {
-  await withTimeout(browser.close(), 5_000, "Closing the browser").catch(() => undefined);
+  await withTimeout(browser.close(), 4_000, "Closing the browser").catch(() => undefined);
 }
