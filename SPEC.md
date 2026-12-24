@@ -49,7 +49,7 @@ The main form shows the URL, `maxPages`, and `paperSize`. The rest sit under "Ad
 
 1. Visit the start URL. If it redirects, the final host becomes the job's host.
 2. Fetch `robots.txt` from that host.
-3. Read sitemaps listed in `robots.txt`, or `/sitemap.xml` if none are listed. Support sitemap indexes and gzip. Cap at 50 sitemap files and 50,000 URLs.
+3. Read sitemaps listed in `robots.txt`, or `/sitemap.xml` if none are listed. Support sitemap indexes and gzip. Cap at 50 sitemap files, 50,000 URLs, 50 MB and 20 seconds per file, and 2 minutes in total.
 4. Process pages breadth first. After each page renders, collect `a[href]` links from the live DOM.
 5. Sitemap URLs have depth 1. Links have their parent's depth plus 1.
 
@@ -107,6 +107,7 @@ Record these as `skipped: crawl_trap`. `maxPages` counts pages visited, whether 
 ### 5.1 Browser
 
 - Run one headless Chromium per job, with one browser context and a new page per URL.
+- When the browser crashes, end its pages at once and retry them. Do not rely on Playwright to report it.
 - Restart the browser every 100 pages to limit memory growth, and after a crash.
 - Viewport is 1280 × 900.
 - Dismiss JavaScript dialogs, close popups, and deny permission requests.
@@ -276,15 +277,15 @@ The fixture site must include: normal links, a link cycle, JavaScript-rendered c
 
 v1 is done when:
 
-- [ ] Every reachable, allowed fixture page produces exactly one PDF
-- [ ] JavaScript content and lazy images are visible in the PDFs
-- [ ] The sitemap-only page is saved, and the disallowed page is never requested
-- [ ] The endless calendar stops, and its skipped pages are reported
-- [ ] The page that never finishes loading does not stall the job
-- [ ] Blocked and failed pages show the correct reason
-- [ ] Reaching `maxPages` sets `truncated` and shows the notice
-- [ ] Cancel stops within 5 seconds and keeps finished PDFs
-- [ ] The ZIP opens on Windows and macOS, and its files match the manifest
-- [ ] A restart marks an active job `interrupted` and keeps its PDFs
-- [ ] A private address is refused by default, both directly and through a redirect
-- [ ] A 500-page fixture run finishes without steadily growing memory use
+- [x] Every reachable, allowed fixture page produces exactly one PDF
+- [x] JavaScript content and lazy images are visible in the PDFs
+- [x] The sitemap-only page is saved, and the disallowed page is never requested
+- [x] The endless calendar stops, and its skipped pages are reported
+- [x] The page that never finishes loading does not stall the job
+- [x] Blocked and failed pages show the correct reason
+- [x] Reaching `maxPages` sets `truncated` and shows the notice
+- [x] Cancel stops within 5 seconds and keeps finished PDFs
+- [ ] The ZIP opens on Windows and macOS, and its files match the manifest (checked on Windows, not yet on macOS)
+- [x] A restart marks an active job `interrupted` and keeps its PDFs
+- [x] A private address is refused by default, both directly and through a redirect
+- [x] A 500-page fixture run finishes without steadily growing memory use

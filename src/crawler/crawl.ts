@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BrowserPool } from "../renderer/browser-pool.js";
 import { renderPage, type Refusal, type RenderLimits, type RenderResult } from "../renderer/render-page.js";
 import { describeError } from "../renderer/response.js";
+import { withTimeout } from "../renderer/timeout.js";
 import type { PageRecord } from "../shared/job.js";
 import { refusePrivateAddresses, type AddressCheck } from "./address.js";
 import { Claims } from "./claims.js";
@@ -119,8 +120,9 @@ class Crawl {
 
   async close(): Promise<void> {
     this.signal.removeEventListener("abort", this.closeBrowsers);
-    await this.browsers.close();
-    await Promise.allSettled(this.active);
+    // Cancelling must finish within 5 seconds, even if the browser does not respond.
+    const closing = Promise.all([this.browsers.close(), Promise.allSettled(this.active)]);
+    await withTimeout(closing, 4_500, "Closing the browser").catch(() => undefined);
   }
 
   /** Reads robots.txt and the sitemaps. Returns the sitemap URLs. */
@@ -138,7 +140,7 @@ class Crawl {
     }
     const sources = listed.length > 0 ? listed : [new URL("/sitemap.xml", siteUrl).href];
     const { urls, truncated } = await readSitemaps(sources, fetchOptions);
-    if (truncated) this.state.warn("The site's sitemap is too large to read in full, so some pages may be missing.");
+    if (truncated) this.state.warn("The site's sitemap is too large or too slow to read in full, so some pages may be missing.");
     return urls;
   }
 

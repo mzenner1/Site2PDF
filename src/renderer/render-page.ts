@@ -3,7 +3,7 @@ import path from "node:path";
 import type { BrowserContext, Download, Page, Response } from "playwright";
 import type { SkipReason } from "../shared/job.js";
 import type { RenderSettings } from "../shared/settings.js";
-import { VIEWPORT } from "./browser.js";
+import { VIEWPORT, whileConnected } from "./browser.js";
 import { fetchOriginal, FileTooLargeError, saveDownload } from "./original-pdf.js";
 import { cleanOverlays, extractDetails, scrollThrough, waitForAssets } from "./prepare.js";
 import { describeError, isChallengePage, problemFromStatus, type PageProblem } from "./response.js";
@@ -63,7 +63,7 @@ export async function renderPage(context: BrowserContext, request: RenderRequest
   try {
     await mkdir(path.dirname(request.file), { recursive: true });
     const work = opening.then((page) => visitPage(page, request, partial, limits, visit));
-    const outcome = await withTimeout(work, limits.totalMs, "The page");
+    const outcome = await withTimeout(whileConnected(context.browser(), work), limits.totalMs, "The page");
     if (outcome.kind !== "saved") return { ...visit, ...outcome };
     const { size } = await stat(partial);
     await rename(partial, request.file);
@@ -74,7 +74,7 @@ export async function renderPage(context: BrowserContext, request: RenderRequest
   } finally {
     // Closing the page also aborts whatever is still running in it.
     const closing = opening.then((page) => page.close());
-    await withTimeout(closing, 5_000, "Closing the page").catch(() => undefined);
+    await withTimeout(whileConnected(context.browser(), closing), 5_000, "Closing the page").catch(() => undefined);
     await rm(partial, { force: true });
   }
 }

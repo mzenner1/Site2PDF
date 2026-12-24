@@ -22,21 +22,45 @@ export async function openBrowser(options: { channel?: string; ownSignals?: bool
     ...(options.ownSignals && { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }),
   });
   try {
-    const userAgent = `${await normalUserAgent(browser)} ${USER_AGENT_SUFFIX}`;
-    const context = await browser.newContext({ viewport: VIEWPORT, userAgent });
-    // Granting an empty list makes Chromium reject every permission request.
-    await context.grantPermissions([]);
-    return { browser, context, userAgent, close: () => closeBrowser(browser) };
+    const setup = whileConnected(browser, prepareContext(browser));
+    return { browser, ...(await withTimeout(setup, 15_000, "Starting the browser")), close: () => closeBrowser(browser) };
   } catch (error) {
     await closeBrowser(browser);
     throw error;
   }
 }
 
+async function prepareContext(browser: Browser): Promise<{ context: BrowserContext; userAgent: string }> {
+  const userAgent = `${await normalUserAgent(browser)} ${USER_AGENT_SUFFIX}`;
+  const context = await browser.newContext({ viewport: VIEWPORT, userAgent });
+  // Granting an empty list makes Chromium reject every permission request.
+  await context.grantPermissions([]);
+  return { context, userAgent };
+}
+
+/**
+ * Rejects as soon as the browser is gone. Playwright usually does this by itself, but when the
+ * browser crashes at an unlucky moment, some of its calls never return.
+ */
+export async function whileConnected<T>(browser: Browser | null, work: Promise<T>): Promise<T> {
+  if (!browser) return work;
+  let onLost = () => {};
+  const lost = new Promise<never>((_, reject) => {
+    onLost = () => reject(new Error("The browser stopped unexpectedly."));
+    browser.once("disconnected", onLost);
+    if (!browser.isConnected()) onLost();
+  });
+  try {
+    return await Promise.race([work, lost]);
+  } finally {
+    browser.off("disconnected", onLost);
+  }
+}
+
 async function normalUserAgent(browser: Browser): Promise<string> {
   const page = await browser.newPage();
   try {
-    return await withTimeout(page.evaluate(() => navigator.userAgent), 10_000, "Starting the browser");
+    return await page.evaluate(() => navigator.userAgent);
   } finally {
     await page.close();
   }

@@ -4,7 +4,7 @@ import { parser as createParser } from "sax";
 import { fetchFile, readUpTo, type FetchOptions } from "./fetch.js";
 import { normalizeUrl } from "./url-rules.js";
 
-export const SITEMAP_LIMITS = { files: 50, urls: 50_000, bytesPerFile: 50 * 1024 * 1024 };
+export const SITEMAP_LIMITS = { files: 50, urls: 50_000, bytesPerFile: 50 * 1024 * 1024, totalMs: 120_000 };
 
 export interface SitemapResult {
   urls: string[];
@@ -20,10 +20,12 @@ export async function readSitemaps(
 ): Promise<SitemapResult> {
   const urls = new Set<string>();
   const files = new Set(sources.map((source) => normalizeUrl(source)).filter((url) => url !== undefined));
+  const deadline = performance.now() + limits.totalMs;
   let read = 0;
+  let truncated = false;
   // A Set can grow while it is being looped over, so nested sitemaps are picked up here.
   for (const file of files) {
-    if (read >= limits.files || urls.size >= limits.urls) return { urls: [...urls], truncated: true };
+    if (read >= limits.files || urls.size >= limits.urls || performance.now() > deadline) return { urls: [...urls], truncated: true };
     read++;
     try {
       const complete = await readSitemap(file, options, limits, (kind, url) => {
@@ -35,10 +37,11 @@ export async function readSitemaps(
       if (!complete) return { urls: [...urls], truncated: true };
     } catch (error) {
       if (options.signal.aborted) throw error;
-      // Entries found before the problem are kept.
+      // Entries found before the problem are kept. A file that was too slow may have had more.
+      if (error instanceof Error && error.name === "TimeoutError") truncated = true;
     }
   }
-  return { urls: [...urls], truncated: false };
+  return { urls: [...urls], truncated };
 }
 
 type OnEntry = (kind: "url" | "sitemap", url: string) => boolean;

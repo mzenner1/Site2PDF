@@ -38,6 +38,12 @@
     "lint": "eslint .",
     "check": "concurrently -g -n types,lint \"npm:typecheck\" \"npm:lint\"",
     "pdf": "tsx scripts/render-one.ts",
-    "crawl": "tsx scripts/crawl.ts"
+    "crawl": "tsx scripts/crawl.ts",
+    "soak": "tsx scripts/soak.ts",
+    "prestart": "node scripts/check-node.js",
+    "predev": "node scripts/check-node.js",
+    "precrawl": "node scripts/check-node.js",
+    "prepdf": "node scripts/check-node.js",
+    "presoak": "node scripts/check-node.js"
   }
 }

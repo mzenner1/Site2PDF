@@ -60,6 +60,9 @@ export function describeError(error: unknown): string {
   const code = /net::(ERR_[A-Z_]+)/.exec(message)?.[1];
   if (code?.startsWith("ERR_CERT_")) return "The site's security certificate is not valid.";
   if (code) return NETWORK_ERRORS[code] ?? `The page could not be loaded (${code}).`;
+  if (message.includes("Executable doesn't exist")) {
+    return "The browser is not installed. Run: npx playwright install chromium";
+  }
   if (error instanceof Error && error.name === "TimeoutError") return "The page took too long to load.";
   return message.split("\n")[0] ?? "Unknown error";
 }

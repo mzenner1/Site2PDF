@@ -55,6 +55,15 @@ it.each([
   expect(truncated).toBe(true);
 });
 
+it("reports a sitemap that stops halfway, and keeps what arrived", async () => {
+  site = await startFixtureSite({
+    "/s.xml": (_request, response) => void response.write("<urlset><url><loc>https://example.com/a</loc></url>"),
+  });
+  const signal = new AbortController().signal;
+  const options = { userAgent: "test", signal, checkAddress: allowAnyAddress, timeoutMs: 300 };
+  expect(await readSitemaps([site.url("/s.xml")], options)).toEqual({ urls: ["https://example.com/a"], truncated: true });
+});
+
 it("reports reaching the limit on files", async () => {
   const index = `<sitemapindex><sitemap><loc>/a.xml</loc></sitemap></sitemapindex>`;
   const { truncated } = await read({ "/s.xml": index, "/a.xml": urlset("https://example.com/a") }, { files: 1 });
