@@ -14,7 +14,8 @@ export function temporaryFolder(): Promise<string> {
 }
 
 /** The whole server without a network port. Closing it does not delete the folder. */
-export async function openTestApp(jobsFolder: string, checkAddress: AddressCheck = allowAnyAddress) {
+export async function openTestApp(jobsFolder: string, checkAddress: AddressCheck = allowAnyAddress, webFolder = "/nonexistent") {
+  const allowedHosts = [HOST, "site2pdf.local"];
   const problems: string[] = [];
   const storage = new Storage(jobsFolder);
   const manager = await JobManager.open({
@@ -23,13 +24,14 @@ export async function openTestApp(jobsFolder: string, checkAddress: AddressCheck
     onProblem: (message) => problems.push(message),
     crawl: { retryBaseMs: 20, renderLimits: { loadMs: 30_000 } },
   });
-  const app = await buildApp({ manager, storage, jobsFolder, allowedHosts: [HOST, "site2pdf.local"], webFolder: "/nonexistent" });
+  const app = await buildApp({ manager, storage, jobsFolder, allowedHosts, webFolder });
 
   const call = (method: "GET" | "POST" | "DELETE", url: string, body?: object, headers: Record<string, string> = {}) =>
     app.inject({ method, url, headers: { host: HOST, ...headers }, ...(body && { payload: body }) });
   const job = async (id: string) => (await call("GET", `/api/jobs/${id}`)).json<Job>();
 
   return {
+    allowedHosts,
     app,
     manager,
     problems,

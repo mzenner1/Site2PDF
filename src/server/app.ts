@@ -31,6 +31,9 @@ const pagesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 
+/** The interface shows text from crawled sites, so allow no code or content but our own. */
+const WEB_POLICY = "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
+
 export async function buildApp({ manager, storage, jobsFolder, allowedHosts, webFolder }: AppOptions) {
   const app = Fastify({ logger: { level: "warn" }, bodyLimit: 256 * 1024, forceCloseConnections: true });
   app.addHook("onRequest", async (request, reply) => {
@@ -45,7 +48,13 @@ export async function buildApp({ manager, storage, jobsFolder, allowedHosts, web
   });
 
   await app.register(fastifyStatic, { root: jobsFolder, serve: false });
-  if (existsSync(webFolder)) await app.register(fastifyStatic, { root: webFolder, decorateReply: false });
+  if (existsSync(webFolder)) {
+    await app.register(fastifyStatic, {
+      root: webFolder,
+      decorateReply: false,
+      setHeaders: (reply) => void reply.header("content-security-policy", WEB_POLICY),
+    });
+  }
   addRoutes(app, manager, storage);
   return app;
 }

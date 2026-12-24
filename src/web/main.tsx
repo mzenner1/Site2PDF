@@ -1,13 +1,14 @@
+import "./zod-setup.js";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-
-function App() {
-  return (
-    <main>
-      <h1>Site to PDF</h1>
-      <p>The interface is not built yet. It arrives in milestone 4.</p>
-    </main>
-  );
-}
+import { App } from "./app.js";
+import "./styles.css";
 
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root) {
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}

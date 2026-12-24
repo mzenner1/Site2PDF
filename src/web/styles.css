@@ -1,0 +1,376 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f4f6f6, #14191a);
+  --sheet: light-dark(#ffffff, #1d2425);
+  --ink: light-dark(#182022, #e6ecec);
+  --muted: light-dark(#566366, #9dabad);
+  --line: light-dark(#d3dbdc, #344042);
+  --control-line: light-dark(#7c8a8d, #738184);
+  --accent: light-dark(#0b5d66, #6cc7d1);
+  --on-accent: light-dark(#ffffff, #0d1b1d);
+  --good: light-dark(#1d6b3a, #7fd19b);
+  --warn: light-dark(#7a4b00, #f0bf6a);
+  --bad: light-dark(#a3231b, #ff9d94);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.site-header {
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 1.5rem;
+}
+.site-header a {
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  margin: 0 0 0.5rem;
+}
+h1:focus {
+  outline: none;
+}
+h2 {
+  font-size: 1.2rem;
+  margin: 2.5rem 0 0.75rem;
+}
+a {
+  color: var(--accent);
+}
+.intro {
+  margin: 0 0 1.5rem;
+  max-width: 40rem;
+}
+.muted,
+.hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Controls */
+
+button,
+.button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--sheet);
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+button,
+.button {
+  cursor: pointer;
+  display: inline-block;
+  text-decoration: none;
+}
+button:hover:enabled {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--bad);
+}
+
+.job-form,
+.job-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+}
+.job-form {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.5rem;
+}
+.job-form fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.25rem 0 0;
+  padding: 1rem 0 0;
+}
+.job-form legend {
+  float: left;
+  grid-column: 1 / -1;
+  font-weight: 650;
+  padding: 0;
+}
+.job-form > .primary {
+  justify-self: start;
+  padding-inline: 2rem;
+}
+.job-form > .notice,
+.wide {
+  grid-column: 1 / -1;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.field label {
+  font-weight: 550;
+}
+.field .hint {
+  margin: 0;
+}
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.6rem;
+}
+.check input {
+  grid-area: 1 / 1;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0.2rem 0 0;
+  accent-color: var(--accent);
+}
+.check label {
+  grid-area: 1 / 2;
+  font-weight: 400;
+}
+.check .hint {
+  grid-column: 2;
+}
+summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--accent);
+}
+
+/* Status */
+
+.badge {
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.badge-completed,
+.badge-done {
+  color: var(--good);
+}
+.badge-running,
+.badge-rendering {
+  color: var(--accent);
+}
+.badge-interrupted,
+.badge-blocked {
+  color: var(--warn);
+}
+.badge-failed {
+  color: var(--bad);
+}
+
+.notice {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 1rem 0 0;
+  padding: 0.75rem 1rem;
+}
+.notice-warning {
+  border-color: var(--warn);
+}
+.notice-error {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.job-form > .notice {
+  margin: 0;
+}
+
+/* Job list */
+
+.jobs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.jobs li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem 13rem 5rem;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 1rem;
+}
+.jobs li + li {
+  border-top: 1px solid var(--line);
+}
+.job-name {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.job-action {
+  text-align: right;
+}
+
+/* Job screen */
+
+.job-title {
+  overflow-wrap: anywhere;
+}
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  min-height: 2.75rem;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.filters button {
+  padding: 0.3rem 0.75rem;
+}
+.filters [aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 600;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  table-layout: fixed;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+th {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+th:nth-child(2) {
+  width: 7rem;
+}
+th:nth-child(3) {
+  width: 36%;
+}
+th:nth-child(4) {
+  width: 4.5rem;
+}
+.page-title {
+  display: block;
+  font-weight: 550;
+}
+.page-name a,
+.page-reason {
+  font-size: 0.875rem;
+}
+.paging {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+@media (max-width: 40rem) {
+  main {
+    padding-inline: 1rem;
+  }
+  .job-form,
+  .job-form fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jobs li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  /* A narrow table would crush the text, so each page becomes a block. */
+  thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+  td {
+    border: 0;
+    padding: 0.15rem 0.75rem;
+  }
+  td:empty {
+    display: none;
+  }
+  tr {
+    border-bottom: 1px solid var(--line);
+    padding: 0.5rem 0;
+  }
+}
