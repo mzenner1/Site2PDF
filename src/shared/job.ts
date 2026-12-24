@@ -21,6 +21,8 @@ export const jobSchema = z.object({
   error: z.string().optional(),
   warnings: z.array(z.string()),
   truncated: z.boolean(),
+  /** Known pages left unvisited because of the page limit. */
+  unvisited: z.number().int().default(0),
   counts: z.record(pageStatusSchema, z.number().int()),
   createdAt: z.string(),
   startedAt: z.string().optional(),

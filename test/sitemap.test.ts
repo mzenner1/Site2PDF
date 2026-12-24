@@ -1,6 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, expect, it } from "vitest";
 import { readSitemaps, SITEMAP_LIMITS } from "../src/crawler/sitemap.js";
+import { allowAnyAddress } from "../src/crawler/address.js";
 import { startFixtureSite, type FixtureSite } from "./fixtures/site.js";
 
 let site: FixtureSite;
@@ -10,7 +11,7 @@ async function read(files: Record<string, string | Buffer>, limits = {}) {
   site = await startFixtureSite(
     Object.fromEntries(Object.entries(files).map(([path, body]) => [path, (_request, response) => response.end(body)])),
   );
-  const options = { userAgent: "test", signal: new AbortController().signal };
+  const options = { userAgent: "test", signal: new AbortController().signal, checkAddress: allowAnyAddress };
   return readSitemaps([site.url("/s.xml")], options, { ...SITEMAP_LIMITS, ...limits });
 }
 const urlset = (...urls: string[]) => `<urlset>${urls.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>`;

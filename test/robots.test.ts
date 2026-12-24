@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseRobots, RobotsCache, RobotsUnavailableError } from "../src/crawler/robots.js";
+import { allowAnyAddress } from "../src/crawler/address.js";
 import { startFixtureSite, type FixtureSite, type Handler } from "./fixtures/site.js";
 
 const parse = (text: string) => parseRobots("https://example.com/robots.txt", text);
@@ -44,7 +45,7 @@ describe("RobotsCache", () => {
 
   async function open(handler: Handler) {
     site = await startFixtureSite({ "/robots.txt": handler });
-    return new RobotsCache({ userAgent: "test", signal: new AbortController().signal, retryBaseMs: 1 });
+    return new RobotsCache({ userAgent: "test", signal: new AbortController().signal, checkAddress: allowAnyAddress, retryBaseMs: 1 });
   }
 
   it.each([404, 403])("treats %i as no rules", async (status) => {

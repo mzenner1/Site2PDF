@@ -47,7 +47,7 @@ export class BrowserPool {
     if (this.current && !this.current.retired && this.current.started < this.pagesPerBrowser) return this.current;
     const previous = this.current;
     // Playwright would end the whole process on Ctrl+C. The job has to save its results first.
-    const slot: Slot = { opening: openBrowser({ handleSIGINT: false }), started: 0, active: 0, retired: false };
+    const slot: Slot = { opening: openBrowser({ ownSignals: true }), started: 0, active: 0, retired: false };
     this.current = slot;
     this.slots.add(slot);
     slot.opening.then(

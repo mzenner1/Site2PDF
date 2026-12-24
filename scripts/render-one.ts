@@ -1,7 +1,8 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { openBrowser } from "../src/renderer/browser.js";
-import { renderPage } from "../src/renderer/render-page.js";
+import { renderPage, type Refusal } from "../src/renderer/render-page.js";
+import { readConfig } from "../src/server/config.js";
 import { renderSettingsSchema } from "../src/shared/settings.js";
 import { parseStartUrl } from "../src/shared/url.js";
 
@@ -26,6 +27,13 @@ async function main(): Promise<void> {
   const [input] = positionals;
   if (!input) throw new Error(USAGE);
   const url = parseStartUrl(input).href;
+  const { checkAddress } = readConfig();
+  const refusal = await checkAddress(url);
+  if (refusal) throw new Error(refusal);
+  const accept = async (finalUrl: string): Promise<Refusal | undefined> => {
+    const error = await checkAddress(finalUrl);
+    return error === undefined ? undefined : { kind: "failed", error, retryable: false };
+  };
   const settings = renderSettingsSchema.parse({
     paperSize: values.paper,
     orientation: values.landscape ? "landscape" : undefined,
@@ -36,7 +44,7 @@ async function main(): Promise<void> {
   const file = path.resolve(values.out);
   const session = await openBrowser();
   try {
-    const result = await renderPage(session.context, { url, file, settings });
+    const result = await renderPage(session.context, { url, file, settings, accept });
     if (result.kind === "saved") {
       console.log(`Saved ${file} (${Math.ceil(result.bytes / 1024)} KB)`);
       console.log(`Title: ${result.title || "(none)"}\nLinks found: ${result.links.length}`);

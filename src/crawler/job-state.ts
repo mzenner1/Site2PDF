@@ -10,6 +10,7 @@ export function createJob(startUrl: string, settings: JobSettings): Job {
     status: "queued",
     warnings: [],
     truncated: false,
+    unvisited: 0,
     counts: { queued: 0, rendering: 0, done: 0, skipped: 0, blocked: 0, failed: 0 },
     createdAt: new Date().toISOString(),
   };
@@ -17,11 +18,11 @@ export function createJob(startUrl: string, settings: JobSettings): Job {
 
 /** The live state of a job. All page changes go through here so that the counts stay right. */
 export class JobState {
-  readonly pages: PageRecord[] = [];
-
   constructor(
     readonly job: Job,
     private readonly onChange: () => void = () => undefined,
+    /** Records of an earlier run. */
+    readonly pages: PageRecord[] = [],
   ) {}
 
   addPage(url: string, depth: number): PageRecord {
@@ -41,6 +42,13 @@ export class JobState {
 
   skipPage(page: PageRecord, skipReason: SkipReason, error?: string): void {
     this.updatePage(page, { status: "skipped", skipReason, error });
+  }
+
+  /** Closes the records of pages that a stopped job never got to. */
+  skipUnfinished(error?: string): void {
+    for (const page of this.pages) {
+      if (page.status === "queued" || page.status === "rendering") this.skipPage(page, "cancelled", error);
+    }
   }
 
   updateJob(changes: Partial<Job>): void {

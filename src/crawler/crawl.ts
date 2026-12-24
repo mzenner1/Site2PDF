@@ -5,6 +5,7 @@ import { BrowserPool } from "../renderer/browser-pool.js";
 import { renderPage, type Refusal, type RenderLimits, type RenderResult } from "../renderer/render-page.js";
 import { describeError } from "../renderer/response.js";
 import type { PageRecord } from "../shared/job.js";
+import { refusePrivateAddresses, type AddressCheck } from "./address.js";
 import { Claims } from "./claims.js";
 import { pageFileName } from "./files.js";
 import { Frontier } from "./frontier.js";
@@ -22,10 +23,15 @@ export interface CrawlOptions {
   folder: string;
   /** Aborting cancels the job. */
   signal: AbortSignal;
+  /** Refuses private addresses unless told otherwise. */
+  checkAddress?: AddressCheck;
   /** First wait before trying something again. It doubles each time. */
   retryBaseMs?: number;
   renderLimits?: Partial<RenderLimits>;
 }
+
+/** Abort with this reason when the app is closing, rather than the user cancelling. */
+export class JobInterrupted extends Error {}
 
 /** Runs a job to its end and records the outcome in `state`. Never throws. */
 export async function crawlSite(options: CrawlOptions): Promise<void> {
@@ -43,12 +49,12 @@ export async function crawlSite(options: CrawlOptions): Promise<void> {
 
   const finishedAt = new Date().toISOString();
   if (signal.aborted || stopped) {
-    for (const page of state.pages) {
-      if (page.status === "queued" || page.status === "rendering") {
-        state.skipPage(page, "cancelled", stopped && "The job stopped before this page was visited.");
-      }
-    }
-    state.updateJob({ finishedAt, status: signal.aborted ? "cancelled" : "failed", error: stopped });
+    const interrupted = signal.reason instanceof JobInterrupted;
+    state.skipUnfinished(
+      interrupted ? "The app closed before this page was saved." : stopped && "The job stopped before this page was visited.",
+    );
+    const status = interrupted ? "interrupted" : signal.aborted ? "cancelled" : "failed";
+    state.updateJob({ finishedAt, status, error: stopped });
   } else if (state.job.counts.done > 0) {
     state.updateJob({ finishedAt, status: "completed" });
   } else {
@@ -61,6 +67,7 @@ class Crawl {
   private readonly signal: AbortSignal;
   private readonly retryBaseMs: number;
   private readonly pagesFolder: string;
+  private readonly checkAddress: AddressCheck;
   private readonly browsers = new BrowserPool();
   private readonly claims = new Claims();
   private readonly pace: Pace;
@@ -77,6 +84,7 @@ class Crawl {
     const { settings } = options.state.job;
     this.state = options.state;
     this.signal = options.signal;
+    this.checkAddress = options.checkAddress ?? refusePrivateAddresses;
     this.retryBaseMs = options.retryBaseMs ?? 2_000;
     this.pagesFolder = path.join(options.folder, "pages");
     this.pace = new Pace(settings.delayMs, this.retryBaseMs, this.signal);
@@ -99,6 +107,8 @@ class Crawl {
     if (start.httpStatus === undefined || start.status === "blocked") return;
 
     const siteUrl = normalizeUrl(start.finalUrl ?? startUrl) ?? startUrl;
+    // It may have redirected to a private address. The start page's record already says so.
+    if (await this.checkNetwork(siteUrl)) return;
     this.inScope = createScope(siteUrl, this.state.job.settings);
     const sitemapUrls = await this.readSiteFiles(siteUrl);
     this.addLinks(links, 1);
@@ -116,7 +126,7 @@ class Crawl {
   /** Reads robots.txt and the sitemaps. Returns the sitemap URLs. */
   private async readSiteFiles(siteUrl: string): Promise<string[]> {
     const { respectRobots } = this.state.job.settings;
-    const fetchOptions = { userAgent: await this.browsers.userAgent(), signal: this.signal };
+    const fetchOptions = { userAgent: await this.browsers.userAgent(), signal: this.signal, checkAddress: this.checkAddress };
     this.robots = new RobotsCache({ ...fetchOptions, retryBaseMs: this.retryBaseMs });
     let listed: string[] = [];
     try {
@@ -158,7 +168,7 @@ class Crawl {
     if (refusal) {
       // Never requested, so it does not use up the page limit.
       this.visits--;
-      this.state.skipPage(page, refusal.reason, refusal.error);
+      this.refuse(page, refusal);
       return;
     }
     this.addLinks(await this.visit(page), page.depth + 1);
@@ -167,8 +177,9 @@ class Crawl {
   /** Loads one page, trying again when that may help. Returns its links. */
   private async visit(page: PageRecord): Promise<string[]> {
     const claimed = [page.url];
-    if (!this.claims.claim(page.url, page.id)) {
-      this.state.skipPage(page, DUPLICATE.reason, DUPLICATE.error);
+    const refusal = this.claims.claim(page.url, page.id) ? await this.checkNetwork(page.url) : DUPLICATE;
+    if (refusal) {
+      this.refuse(page, refusal);
       return [];
     }
     const accept = async (finalUrl: string): Promise<Refusal | undefined> => {
@@ -176,7 +187,7 @@ class Crawl {
       if (!url) return OUT_OF_SCOPE;
       if (url === page.url) return undefined;
       if (this.inScope && !this.inScope(url)) return OUT_OF_SCOPE;
-      const refusal = await this.checkRobots(url);
+      const refusal = (await this.checkNetwork(url)) ?? (await this.checkRobots(url));
       if (refusal) return refusal;
       if (!this.claims.claim(url, page.id)) return DUPLICATE;
       claimed.push(url);
@@ -239,12 +250,19 @@ class Crawl {
       this.state.updatePage(page, { ...visit, status: "done", title, bytes, file: `pages/${name}` });
       return result.links;
     }
-    if (result.kind === "skipped") {
-      this.state.updatePage(page, { ...visit, status: "skipped", skipReason: result.reason, error: result.error });
-    } else {
-      this.state.updatePage(page, { ...visit, status: result.kind, error: result.error });
-    }
+    this.state.updatePage(page, visit);
+    this.refuse(page, result);
     return [];
+  }
+
+  private refuse(page: PageRecord, refusal: Refusal): void {
+    if (refusal.kind === "skipped") this.state.skipPage(page, refusal.reason, refusal.error);
+    else this.state.updatePage(page, { status: refusal.kind, error: refusal.error });
+  }
+
+  private async checkNetwork(url: string): Promise<Refusal | undefined> {
+    const error = await this.checkAddress(url);
+    return error === undefined ? undefined : { kind: "failed", error, retryable: false };
   }
 
   private async checkRobots(url: string): Promise<Refusal | undefined> {
@@ -256,25 +274,27 @@ class Crawl {
     } catch (error) {
       if (!(error instanceof RobotsUnavailableError)) throw error;
       // The main host was already read, so this is another one, such as a subdomain.
-      return { reason: "robots", error: `The crawl rules of ${new URL(url).host} could not be read.` };
+      return { kind: "skipped", reason: "robots", error: `The crawl rules of ${new URL(url).host} could not be read.` };
     }
   }
 
   /** Accounts for what is left in the queue when the page limit ends the crawl. */
   private recordUnvisited(): void {
     const { maxPages } = this.state.job.settings;
+    let unvisited = 0;
     for (let page = this.frontier.take(); page; page = this.frontier.take()) {
-      if (this.claims.has(page.url)) this.state.skipPage(page, DUPLICATE.reason, DUPLICATE.error);
+      if (this.claims.has(page.url)) this.refuse(page, DUPLICATE);
       else if (this.state.job.settings.respectRobots && this.robots?.isKnownDisallowed(page.url)) {
-        this.state.skipPage(page, ROBOTS.reason, ROBOTS.error);
+        this.refuse(page, ROBOTS);
       } else {
         this.state.skipPage(page, "limit_reached", `The job reached its limit of ${maxPages} pages.`);
-        if (!this.state.job.truncated) this.state.updateJob({ truncated: true });
+        unvisited++;
       }
     }
+    if (unvisited > 0) this.state.updateJob({ truncated: true, unvisited });
   }
 }
 
-const DUPLICATE: Refusal = { reason: "duplicate", error: "This address leads to a page that is already covered." };
-const OUT_OF_SCOPE: Refusal = { reason: "out_of_scope", error: "This page redirects outside the part of the site being saved." };
-const ROBOTS: Refusal = { reason: "robots", error: "The site's robots.txt asks crawlers not to visit this page." };
+const DUPLICATE: Refusal = { kind: "skipped", reason: "duplicate", error: "This address leads to a page that is already covered." };
+const OUT_OF_SCOPE: Refusal = { kind: "skipped", reason: "out_of_scope", error: "This page redirects outside the part of the site being saved." };
+const ROBOTS: Refusal = { kind: "skipped", reason: "robots", error: "The site's robots.txt asks crawlers not to visit this page." };

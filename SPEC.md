@@ -180,6 +180,7 @@ interface Job {
   error?: string;
   warnings: string[];      // problems that affect the whole job
   truncated: boolean;
+  unvisited: number;       // known pages left out by maxPages
   counts: Record<PageStatus, number>;
   createdAt: string;       // ISO 8601
   startedAt?: string;
@@ -214,10 +215,10 @@ Links to other sites are ignored, not recorded. `out_of_scope` applies to pages 
 | Method and path | Purpose |
 |---|---|
 | `POST /api/jobs` | Create a job from `{ url, settings? }`. Returns 201 |
-| `GET /api/jobs` | List jobs, newest first |
+| `GET /api/jobs` | `{ jobs }`, newest first |
 | `GET /api/jobs/:id` | Job and counts |
-| `GET /api/jobs/:id/pages?status=&offset=&limit=` | Page records, 100 by default, 500 at most |
-| `POST /api/jobs/:id/cancel` | Cancel |
+| `GET /api/jobs/:id/pages?status=&offset=&limit=` | `{ total, offset, limit, pages }`. 100 records by default, 500 at most |
+| `POST /api/jobs/:id/cancel` | Cancel. Answers with the job once it has stopped, or unchanged if it already had |
 | `GET /api/jobs/:id/pages/:pageId/pdf` | View one PDF |
 | `GET /api/jobs/:id/zip` | Download the ZIP. Returns 409 while the job is active |
 | `DELETE /api/jobs/:id` | Delete the job and its files. Returns 409 while the job is active |
@@ -237,6 +238,7 @@ Errors use `{ "error": { "code": string, "message": string } }`. The UI polls on
 - Listen on `127.0.0.1` only.
 - Reject API requests with an unexpected `Host` or `Origin` header, so a website open in the user's browser cannot control the app. Do not enable CORS.
 - Before each visit, resolve the host and refuse loopback, private, link-local, and other reserved addresses, for IPv4 and IPv6. Check again after redirects. `ALLOW_PRIVATE_NETWORK=true` disables this for local sites and tests.
+- A refused address is a `failed` page. If it is the start URL, the API refuses the job.
 - Reject URLs containing a username or password.
 - Validate job and page IDs, and confirm that resolved paths stay inside the job folder.
 
@@ -249,6 +251,9 @@ These address checks do not cover every subresource, redirect hop, or DNS change
 | `PORT` | 3000 |
 | `DATA_DIR` | `./data` |
 | `ALLOW_PRIVATE_NETWORK` | false |
+| `ALLOWED_HOSTS` (extra `Host` values, separated by commas) | `site2pdf.local` |
+
+The app needs no web server in front of it. `deploy/site2pdf.local.conf` is an optional Apache proxy that keeps access to this machine.
 
 ## 12. Dependencies
 

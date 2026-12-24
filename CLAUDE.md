@@ -35,6 +35,7 @@ src/crawler/   URL rules, robots, sitemap, frontier, crawl loop
 src/renderer/  browser lifecycle, page preparation, PDF output
 src/web/       React UI
 scripts/       command-line entry points
+deploy/        optional Apache proxy config
 test/fixtures/ local test website
 data/jobs/     generated output (gitignored)
 ```

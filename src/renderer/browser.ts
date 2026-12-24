@@ -11,13 +11,15 @@ export interface BrowserSession {
   close(): Promise<void>;
 }
 
-export async function openBrowser(options: { channel?: string; handleSIGINT?: boolean } = {}): Promise<BrowserSession> {
+/** With `ownSignals`, the caller closes the browser on Ctrl+C and similar, instead of Playwright. */
+export async function openBrowser(options: { channel?: string; ownSignals?: boolean } = {}): Promise<BrowserSession> {
   // Playwright turns the Chromium sandbox off by default. We render untrusted pages, so keep it on.
   const browser = await chromium.launch({
     headless: true,
     chromiumSandbox: true,
     timeout: 30_000,
-    ...options,
+    ...(options.channel && { channel: options.channel }),
+    ...(options.ownSignals && { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }),
   });
   try {
     const userAgent = `${await normalUserAgent(browser)} ${USER_AGENT_SUFFIX}`;

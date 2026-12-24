@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { z } from "zod";
 import { crawlSite } from "../src/crawler/crawl.js";
 import { createJob, JobState } from "../src/crawler/job-state.js";
+import { readConfig } from "../src/server/config.js";
 import { ManifestWriter } from "../src/crawler/manifest.js";
 import { jobSettingsSchema } from "../src/shared/settings.js";
 import { parseStartUrl } from "../src/shared/url.js";
@@ -60,19 +61,20 @@ async function main(): Promise<void> {
   });
   if (!settings.success) throw new Error(z.prettifyError(settings.error));
 
+  const { jobsFolder, checkAddress } = readConfig();
   const job = createJob(parseStartUrl(input).href, settings.data);
-  const folder = path.resolve(process.env.DATA_DIR ?? "data", "jobs", job.id);
+  const folder = path.join(jobsFolder, job.id);
   await mkdir(folder, { recursive: true });
 
   const cancel = new AbortController();
-  process.on("SIGINT", () => cancel.abort());
+  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(name, () => cancel.abort());
   const manifest = new ManifestWriter(folder, () => ({ job, pages: state.pages }));
   const state: JobState = new JobState(job, manifest.schedule);
   const progress = setInterval(() => {
     console.log(`${job.counts.done} saved, ${state.pages.length} found so far`);
   }, 2_000);
   try {
-    await crawlSite({ state, folder, signal: cancel.signal });
+    await crawlSite({ state, folder, signal: cancel.signal, checkAddress });
   } finally {
     clearInterval(progress);
     await manifest.close();
@@ -88,7 +90,7 @@ async function main(): Promise<void> {
   for (const [reason, count] of skipped) console.log(`  skipped, ${reason}: ${count}`);
   if (job.error) console.log(`Error: ${job.error}`);
   for (const warning of job.warnings) console.log(`Warning: ${warning}`);
-  if (job.truncated) console.log(`Stopped at the ${job.settings.maxPages}-page limit.`);
+  if (job.truncated) console.log(`Stopped at the ${job.settings.maxPages}-page limit. ${job.unvisited} known pages were not saved.`);
   console.log(folder);
   if (job.status === "failed") process.exitCode = 1;
 }

@@ -29,10 +29,13 @@ export interface RenderRequest {
   limits?: Partial<RenderLimits>;
 }
 
-export interface Refusal {
+export interface Skipped {
+  kind: "skipped";
   reason: SkipReason;
   error: string;
 }
+
+export type Refusal = Skipped | PageProblem;
 
 interface Visit {
   finalUrl?: string;
@@ -47,7 +50,6 @@ export type RenderResult = Visit &
     | PageProblem
   );
 
-type Skipped = { kind: "skipped" } & Refusal;
 type Outcome = { kind: "saved"; title: string; links: string[] } | Skipped | PageProblem;
 
 const NOT_HTML: Skipped = { kind: "skipped", reason: "not_html", error: "This address is not a web page or PDF." };
@@ -92,7 +94,7 @@ async function visitPage(
   if (download) {
     recordArrival(visit, download.url(), navigation.response);
     const refusal = await accept?.(download.url());
-    if (refusal) return { kind: "skipped", ...refusal };
+    if (refusal) return refusal;
     const isPdf = await saveDownload(download, partial, limits.originalPdfBytes);
     return isPdf ? { kind: "saved", title: "", links: [] } : NOT_HTML;
   }
@@ -102,7 +104,7 @@ async function visitPage(
     const { response } = navigation;
     recordArrival(visit, page.url(), response);
     const refusal = await accept?.(page.url());
-    if (refusal) return { kind: "skipped", ...refusal };
+    if (refusal) return refusal;
 
     if (isPdfResponse(response)) {
       const isPdf = await fetchOriginal(page, partial, limits.originalPdfBytes, limits.loadMs);

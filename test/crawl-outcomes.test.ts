@@ -19,7 +19,7 @@ const linkTo = (...paths: string[]) => html(`<p>Page</p>${paths.map((p) => `<a h
 describe("limits", () => {
   it("stops at maxPages and reports what was not visited", async () => {
     const { job, pages } = await crawl({ "/": linkTo("/a", "/b", "/c", "/d") }, { settings: { maxPages: 3 } });
-    expect(job).toMatchObject({ status: "completed", truncated: true });
+    expect(job).toMatchObject({ status: "completed", truncated: true, unvisited: 2 });
     expect(pages.filter((p) => p.attempts > 0)).toHaveLength(3);
     expect(pages.filter((p) => p.skipReason === "limit_reached")).toHaveLength(2);
   });
@@ -89,6 +89,40 @@ describe("a start page that redirects", () => {
     expect(job.status).toBe("completed");
     expect(pages.filter((p) => p.status === "done").map((p) => new URL(p.finalUrl!).pathname)).toEqual(["/cycle-a", "/cycle-b"]);
     expect(new URL(pages[1]!.url).hostname).toBe("localhost");
+  });
+});
+
+describe("private addresses", () => {
+  // Every fixture is on this machine, so "localhost" stands in for a private address.
+  const checkAddress = (url: string) =>
+    Promise.resolve(new URL(url).hostname === "localhost" ? "This address is private." : undefined);
+
+  it("are refused after a redirect", async () => {
+    const { job, files } = await crawl({}, { checkAddress }, "/leaves-site");
+    expect(job).toMatchObject({ status: "failed", error: "This address is private." });
+    expect(files).toEqual([]);
+  });
+
+  it("are refused as sitemaps", async () => {
+    const { job, site } = await crawl(
+      {
+        "/": linkTo("/about"),
+        "/robots.txt": (request, response) =>
+          response.end(`Sitemap: http://localhost:${request.headers.host?.split(":")[1]}/sitemap.xml.gz`),
+      },
+      { checkAddress },
+    );
+    expect(job.counts.done).toBe(2);
+    expect(site.requests.some((r) => r.startsWith("localhost") && r.includes("sitemap"))).toBe(false);
+  });
+
+  it("are never requested when given directly", async () => {
+    const site = await startFixtureSite();
+    cleanups.push(site.close);
+    const run = await runJob(site.url("/").replace("127.0.0.1", "localhost"), { checkAddress });
+    cleanups.push(run.remove);
+    expect(run.job).toMatchObject({ status: "failed", error: "This address is private." });
+    expect(site.requests).toEqual([]);
   });
 });
 
